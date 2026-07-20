@@ -1,56 +1,74 @@
 package scheduler;
 
+import config.ConfigLoader;
+import logger.FailureLogger;
+import model.MonitorResult;
+import model.WebsiteStatus;
 import network.DNSResolver;
 import network.HealthChecker;
-import config.ConfigLoader;
+
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
-public class MonitorScheduler {public static void start() throws InterruptedException {
+public class MonitorScheduler {
 
-    List<String> websites = ConfigLoader.loadWebsites();
+    public static void start() throws InterruptedException {
 
-    while (true) {
+        List<String> websites = ConfigLoader.loadWebsites();
 
-        System.out.println("\n=================================================================================");
-        System.out.printf("%-20s %-10s %-10s %-12s %-18s%n",
-                "Website", "Status", "Code", "Latency", "IP Address");
-        System.out.println("=================================================================================");
+        while (true) {
 
-        for (String domain : websites) {
+            System.out.println("\n=================================================================================");
+            System.out.printf("%-20s %-10s %-10s %-12s %-18s%n",
+                    "Website", "Status", "Code", "Latency", "IP Address");
+            System.out.println("=================================================================================");
 
-            String website = "https://" + domain;
+            ExecutorService executor = Executors.newFixedThreadPool(websites.size());
 
-            String ip = DNSResolver.resolve(domain);
-            model.MonitorResult result = HealthChecker.check(website);
+            for (String domain : websites) {
 
-            int statusCode = result.statusCode;
-            long latency = result.latency;
+                executor.submit(() -> {
 
-            boolean isDown = (statusCode == -1);
+                    String website = "https://" + domain;
 
-            Boolean previous = model.WebsiteStatus.previousStatus.get(domain);
+                    String ip = DNSResolver.resolve(domain);
+                    MonitorResult result = HealthChecker.check(website);
 
-            if (isDown && (previous == null || !previous)) {
-                logger.FailureLogger.log(domain);
+                    int statusCode = result.statusCode;
+                    long latency = result.latency;
+
+                    boolean isDown = (statusCode == -1);
+
+                    Boolean previous = WebsiteStatus.previousStatus.get(domain);
+
+                    if (isDown && (previous == null || !previous)) {
+                        FailureLogger.log(domain);
+                    }
+
+                    WebsiteStatus.previousStatus.put(domain, isDown);
+
+                    String status = isDown ? "DOWN" : "UP";
+
+                    synchronized (System.out) {
+                        System.out.printf("%-20s %-10s %-10d %-12d %-18s%n",
+                                domain,
+                                status,
+                                statusCode,
+                                latency,
+                                ip);
+                    }
+                });
             }
 
-            model.WebsiteStatus.previousStatus.put(domain, isDown);
+            executor.shutdown();
+            executor.awaitTermination(30, TimeUnit.SECONDS);
 
-            String status = isDown ? "DOWN" : "UP";
+            System.out.println("=================================================================================");
+            System.out.println("Refreshing in 10 seconds...\n");
 
-            System.out.printf("%-20s %-10s %-10d %-12d %-18s%n",
-                    domain,
-                    status,
-                    statusCode,
-                    latency,
-                    ip);
+            Thread.sleep(10000);
         }
-
-        System.out.println("=================================================================================");
-        System.out.println("Refreshing in 10 seconds...\n");
-
-        Thread.sleep(10000);
     }
-}
-
 }
