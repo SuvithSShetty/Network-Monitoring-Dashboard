@@ -2,15 +2,12 @@ package scheduler;
 
 import network.DNSResolver;
 import network.HealthChecker;
+import config.ConfigLoader;
+import java.util.List;
 
 public class MonitorScheduler {public static void start() throws InterruptedException {
 
-    String[] websites = {
-            "nutanix.com",
-            "google.com",
-            "github.com",
-            "oracle.com"
-    };
+    List<String> websites = ConfigLoader.loadWebsites();
 
     while (true) {
 
